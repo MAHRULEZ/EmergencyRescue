@@ -4,10 +4,11 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-// Version: aus dem Git-Tag (CI setzt VERSION_NAME=v1.2.3), sonst aus gradle.properties
-val appVersionName: String = (System.getenv("VERSION_NAME")?.takeIf { it.isNotBlank() }
-    ?: project.property("appVersion") as String).removePrefix("v")
-val appVersionCode: Int = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 1
+// Version kommt aus gradle.properties (appVersion=1.2.3). versionCode = 1*10000 + 2*100 + 3
+val appVersionName: String = (project.property("appVersion") as String).trim().trimStart('v', 'V')
+val appVersionCode: Int = appVersionName.split('.').map { it.toIntOrNull() ?: 0 }
+    .let { it.getOrElse(0) { 0 } * 10000 + it.getOrElse(1) { 0 } * 100 + it.getOrElse(2) { 0 } }
+    .coerceAtLeast(1)
 // GitHub-Repo, aus dem Updates geladen werden (owner/name)
 val updateRepo: String = System.getenv("GITHUB_REPOSITORY")
     ?: (project.findProperty("updateRepo") as String?) ?: ""

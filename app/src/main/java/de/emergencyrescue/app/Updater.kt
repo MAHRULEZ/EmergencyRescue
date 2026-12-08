@@ -36,7 +36,7 @@ object Updater {
                 else -> throw IllegalStateException("GitHub antwortet mit ${conn.responseCode}")
             }
             val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
-            val tag = json.getString("tag_name").removePrefix("v")
+            val tag = json.getString("tag_name").trimStart('v', 'V')
             val assets = json.getJSONArray("assets")
             val apk = (0 until assets.length())
                 .map { assets.getJSONObject(it) }

@@ -20,13 +20,14 @@ medizinischen Notfalldaten anzeigt, auch auf dem Sperrbildschirm.
 - **Selbst-Update** über GitHub Releases: Die App prüft beim Start das neueste Release, lädt die
   APK und startet die Installation.
 
-## Neue Version veröffentlichen
+## Neue Version veröffentlichen (vollautomatisch)
 
-1. Code nach `main` pushen.
-2. Auf GitHub unter *Releases → Draft a new release* ein Release mit neuem Tag anlegen,
-   z. B. `v0.2.0`, und veröffentlichen.
-3. GitHub Actions baut die signierte APK und hängt sie an das Release (ca. 5 Minuten).
-   Die installierten Apps finden das Update automatisch.
+1. In `gradle.properties` die `appVersion` erhöhen (z. B. `0.1.1` → `0.1.2`).
+2. Auf `main` pushen.
+3. GitHub Actions baut die signierte APK, legt das Release `v0.1.2` an und hängt die APK an.
+   Die installierten Apps finden das Update beim nächsten Start.
+
+Pushes ohne neue Version werden nur gebaut, nicht veröffentlicht.
 
 Benötigte Repository-Secrets: `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`.
 Alle Releases müssen mit demselben Schlüssel signiert sein, sonst lässt Android das Update nicht zu.
