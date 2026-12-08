@@ -1,0 +1,125 @@
+package de.emergencyrescue.app
+
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import androidx.core.app.NotificationCompat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+/** Steuert Countdown und Alarm. Läuft im App-Prozess, den der Vordergrunddienst am Leben hält. */
+object AlarmController {
+    sealed interface State {
+        data object Idle : State
+        data class Countdown(val secondsLeft: Int, val total: Int) : State
+        data object Alarming : State
+    }
+
+    private const val NOTIFICATION_ID = 2
+
+    private val _state = MutableStateFlow<State>(State.Idle)
+    val state: StateFlow<State> = _state.asStateFlow()
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var job: Job? = null
+    private var sound: AlarmSound? = null
+
+    /** Alarm auslösen (Countdown, danach Sirene). Ignoriert, wenn schon ein Alarm läuft. */
+    fun trigger(context: Context, gForce: Float? = null) {
+        if (_state.value != State.Idle) return
+        val app = context.applicationContext
+        val total = Prefs(app).countdownSeconds.coerceAtLeast(0)
+        val s = AlarmSound(app).also { sound = it }
+
+        _state.value = State.Countdown(total, total)
+        showNotification(app, gForce)
+        openScreen(app)
+
+        job = scope.launch {
+            s.enforceLoud()
+            for (i in total downTo 1) {
+                _state.value = State.Countdown(i, total)
+                s.beep()
+                delay(1000)
+            }
+            _state.value = State.Alarming
+            showNotification(app, gForce)
+            s.startSiren()
+            // Lautstärke und "Nicht stören" laufend erzwingen, falls jemand leiser dreht
+            while (isActive) {
+                delay(2000)
+                s.enforceLoud()
+            }
+        }
+    }
+
+    /** Countdown abbrechen bzw. Sirene stoppen. */
+    fun cancel(context: Context) {
+        job?.cancel()
+        job = null
+        sound?.stop()
+        sound = null
+        _state.value = State.Idle
+        context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
+    }
+
+    private fun openScreen(context: Context) {
+        // Funktioniert direkt, wenn die App im Vordergrund ist; sonst übernimmt der Full-Screen-Intent.
+        try {
+            context.startActivity(
+                Intent(context, EmergencyActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun showNotification(context: Context, gForce: Float?) {
+        val nm = context.getSystemService(NotificationManager::class.java)
+        if (!nm.areNotificationsEnabled()) return
+
+        val screen = PendingIntent.getActivity(
+            context, 10,
+            Intent(context, EmergencyActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val cancel = PendingIntent.getBroadcast(
+            context, 11,
+            Intent(context, AlarmActionReceiver::class.java).setAction(AlarmActionReceiver.ACTION_CANCEL),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val alarming = _state.value == State.Alarming
+        val title = if (alarming) "NOTFALL – Unfall erkannt" else "Aufprall erkannt – alles in Ordnung?"
+        val text = buildString {
+            if (!alarming) append("Alarm startet gleich. Zum Abbrechen tippen. ")
+            if (gForce != null) append("(%.1f g)".format(gForce))
+        }
+        val data = Prefs(context).emergencyData
+        val notification = NotificationCompat.Builder(context, App.CHANNEL_ALARM)
+            .setSmallIcon(R.drawable.ic_stat_alarm)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(listOf(text, data.summary()).filter { it.isNotBlank() }.joinToString("\n")))
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(screen)
+            .setFullScreenIntent(screen, true)
+            .addAction(0, if (alarming) "Alarm stoppen" else "Mir geht es gut – Abbrechen", cancel)
+            .build()
+        try {
+            nm.notify(NOTIFICATION_ID, notification)
+        } catch (_: SecurityException) {
+        }
+    }
+}
