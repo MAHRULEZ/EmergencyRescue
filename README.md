@@ -23,9 +23,10 @@ medizinischen Notfalldaten anzeigt, auch auf dem Sperrbildschirm.
 ## Neue Version veröffentlichen
 
 1. Code nach `main` pushen.
-2. Tag setzen, z. B. `git tag v0.2.0 && git push origin v0.2.0`.
-3. GitHub Actions baut die signierte APK und hängt sie an das Release. Die installierten Apps
-   finden das Update automatisch.
+2. Auf GitHub unter *Releases → Draft a new release* ein Release mit neuem Tag anlegen,
+   z. B. `v0.2.0`, und veröffentlichen.
+3. GitHub Actions baut die signierte APK und hängt sie an das Release (ca. 5 Minuten).
+   Die installierten Apps finden das Update automatisch.
 
 Benötigte Repository-Secrets: `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`.
 Alle Releases müssen mit demselben Schlüssel signiert sein, sonst lässt Android das Update nicht zu.
