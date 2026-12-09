@@ -47,8 +47,10 @@ class EmergencyActivity : ComponentActivity() {
         setContent {
             EmergencyTheme {
                 val state by AlarmController.state.collectAsStateWithLifecycle()
+                val sendStatus by AlarmController.sendStatus.collectAsStateWithLifecycle()
                 EmergencyScreen(
                     state = state,
+                    sendStatus = sendStatus,
                     data = data,
                     onCancel = { AlarmController.cancel(this) },
                     onClose = { finish() },
@@ -61,6 +63,7 @@ class EmergencyActivity : ComponentActivity() {
 @Composable
 private fun EmergencyScreen(
     state: AlarmController.State,
+    sendStatus: String,
     data: EmergencyData,
     onCancel: () -> Unit,
     onClose: () -> Unit,
@@ -81,7 +84,11 @@ private fun EmergencyScreen(
                 ) {
                     Text("Aufprall erkannt!", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
                     Text("Alarm in", color = Color.White)
-                    Text("${state.secondsLeft}", color = Color.White, fontSize = 72.sp, fontWeight = FontWeight.Black)
+                    Text(
+                        if (state.secondsLeft >= 60) "%d:%02d".format(state.secondsLeft / 60, state.secondsLeft % 60)
+                        else "${state.secondsLeft}",
+                        color = Color.White, fontSize = 72.sp, fontWeight = FontWeight.Black,
+                    )
                     LinearProgressIndicator(
                         progress = { if (state.total > 0) state.secondsLeft.toFloat() / state.total else 0f },
                         modifier = Modifier.fillMaxWidth(),
@@ -109,6 +116,7 @@ private fun EmergencyScreen(
                         modifier = Modifier.fillMaxWidth().height(56.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = alarmBg),
                     ) { Text("Alarmton stoppen", fontSize = 18.sp, fontWeight = FontWeight.Bold) }
+                    if (sendStatus.isNotBlank()) Text(sendStatus, color = Color.White)
                 }
 
                 AlarmController.State.Idle -> Text(

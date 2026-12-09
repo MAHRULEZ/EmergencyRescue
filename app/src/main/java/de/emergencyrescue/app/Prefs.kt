@@ -33,6 +33,68 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("auto_update", true)
         set(v) = sp.edit { putBoolean("auto_update", v) }
 
+    // ---- Alarmversand
+    var smsEnabled: Boolean
+        get() = sp.getBoolean("sms_enabled", false)
+        set(v) = sp.edit { putBoolean("sms_enabled", v) }
+
+    /** SMS an alle Notfallkontakte mit Telefonnummer. */
+    var smsToContacts: Boolean
+        get() = sp.getBoolean("sms_contacts", true)
+        set(v) = sp.edit { putBoolean("sms_contacts", v) }
+
+    /** Weitere Nummern, durch Komma getrennt. */
+    var smsExtraNumbers: String
+        get() = sp.getString("sms_extra", "") ?: ""
+        set(v) = sp.edit { putString("sms_extra", v) }
+
+    var telegramEnabled: Boolean
+        get() = sp.getBoolean("tg_enabled", false)
+        set(v) = sp.edit { putBoolean("tg_enabled", v) }
+
+    var telegramToken: String
+        get() = sp.getString("tg_token", "") ?: ""
+        set(v) = sp.edit { putString("tg_token", v) }
+
+    /** Chat-IDs, durch Komma getrennt. */
+    var telegramChatIds: String
+        get() = sp.getString("tg_chats", "") ?: ""
+        set(v) = sp.edit { putString("tg_chats", v) }
+
+    var mailEnabled: Boolean
+        get() = sp.getBoolean("mail_enabled", false)
+        set(v) = sp.edit { putBoolean("mail_enabled", v) }
+
+    var mailHost: String
+        get() = sp.getString("mail_host", "") ?: ""
+        set(v) = sp.edit { putString("mail_host", v) }
+
+    var mailPort: Int
+        get() = sp.getInt("mail_port", 587)
+        set(v) = sp.edit { putInt("mail_port", v) }
+
+    /** true = SSL/TLS (meist Port 465), false = STARTTLS (meist Port 587). */
+    var mailSsl: Boolean
+        get() = sp.getBoolean("mail_ssl", false)
+        set(v) = sp.edit { putBoolean("mail_ssl", v) }
+
+    var mailUser: String
+        get() = sp.getString("mail_user", "") ?: ""
+        set(v) = sp.edit { putString("mail_user", v) }
+
+    var mailPassword: String
+        get() = sp.getString("mail_pass", "") ?: ""
+        set(v) = sp.edit { putString("mail_pass", v) }
+
+    var mailFrom: String
+        get() = sp.getString("mail_from", "") ?: ""
+        set(v) = sp.edit { putString("mail_from", v) }
+
+    /** Empfänger, durch Komma getrennt. */
+    var mailTo: String
+        get() = sp.getString("mail_to", "") ?: ""
+        set(v) = sp.edit { putString("mail_to", v) }
+
     var emergencyData: EmergencyData
         get() = EmergencyData.fromJson(sp.getString("emergency", null))
         set(v) = sp.edit { putString("emergency", v.toJson()) }

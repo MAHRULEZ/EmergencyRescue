@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
@@ -69,6 +70,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -85,7 +87,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Tab(val label: String) { Monitor("Überwachung"), Data("Notfalldaten"), Settings("Einstellungen") }
+private enum class Tab(val label: String) { Monitor("Überwachung"), Data("Notfalldaten"), Send("Versand"), Settings("Einstellungen") }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -114,6 +116,7 @@ private fun MainScreen() {
                                 when (t) {
                                     Tab.Monitor -> Icons.Filled.Warning
                                     Tab.Data -> Icons.Filled.Favorite
+                                    Tab.Send -> Icons.Filled.Send
                                     Tab.Settings -> Icons.Filled.Settings
                                 },
                                 contentDescription = null,
@@ -136,6 +139,7 @@ private fun MainScreen() {
             when (tab) {
                 Tab.Monitor -> MonitorTab()
                 Tab.Data -> DataTab()
+                Tab.Send -> SendTab()
                 Tab.Settings -> SettingsTab()
             }
         }
@@ -204,6 +208,8 @@ private fun MonitorTab() {
 
     Text("Empfindlichkeit", style = MaterialTheme.typography.titleMedium)
     Text("Auslösen ab ${"%.1f".format(threshold)} g " + when {
+        threshold <= 1f -> "(Testmodus: löst praktisch sofort aus, da das Handy schon im Ruhezustand 1 g misst)"
+        threshold < 2f -> "(Testmodus: löst schon beim Schütteln aus)"
         threshold < 3f -> "(sehr empfindlich, auch bei Stürzen des Handys)"
         threshold < 5f -> "(empfohlen)"
         else -> "(nur sehr starke Stöße)"
@@ -212,23 +218,28 @@ private fun MonitorTab() {
         value = threshold,
         onValueChange = { threshold = (it * 2).roundToInt() / 2f },
         onValueChangeFinished = { prefs.thresholdG = threshold; CrashDetectionService.refresh(context) },
-        valueRange = 2f..8f,
-        steps = 11,
+        valueRange = 0f..8f,
+        steps = 15,
     )
 
     Text("Abbruch-Countdown", style = MaterialTheme.typography.titleMedium)
-    Text("$countdown Sekunden Zeit zum Abbrechen, bevor der laute Alarm startet")
+    Text("${formatDuration(countdown)} Zeit zum Abbrechen, bevor der laute Alarm startet und Nachrichten verschickt werden")
     Slider(
         value = countdown.toFloat(),
-        onValueChange = { countdown = it.roundToInt() },
+        onValueChange = { countdown = ((it / 5f).roundToInt() * 5).coerceIn(5, 300) },
         onValueChangeFinished = { prefs.countdownSeconds = countdown },
-        valueRange = 5f..60f,
-        steps = 10,
+        valueRange = 5f..300f,
+        steps = 58,
     )
 
-    OutlinedButton(onClick = { AlarmController.trigger(context) }, modifier = Modifier.fillMaxWidth()) {
+    OutlinedButton(onClick = { AlarmController.trigger(context, test = true) }, modifier = Modifier.fillMaxWidth()) {
         Text("Testalarm auslösen")
     }
+    Text(
+        "Beim Testalarm werden eingeschaltete Nachrichten (SMS, Telegram, E-Mail) mit dem Hinweis TEST verschickt, " +
+            "wenn du den Countdown nicht abbrichst.",
+        style = MaterialTheme.typography.bodySmall,
+    )
     Text(
         "Hinweis: Die App ersetzt keinen Notruf. Ein Aufprall wird nur erkannt, solange die Überwachung läuft.",
         style = MaterialTheme.typography.bodySmall,
@@ -334,6 +345,165 @@ private fun Input(
         singleLine = !multiline,
         minLines = if (multiline) 2 else 1,
         keyboardOptions = KeyboardOptions(keyboardType = keyboard),
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+// ---------------------------------------------------------------- Versand
+
+@Composable
+private fun SendTab() {
+    val context = LocalContext.current
+    val prefs = remember { Prefs(context) }
+    val scope = rememberCoroutineScope()
+
+    Text(
+        "Wenn der Countdown abläuft, ohne dass jemand abbricht, verschickt die App zusätzlich zum Alarmton " +
+            "eine Nachricht mit deinen Notfalldaten über die hier eingeschalteten Wege. " +
+            "Ohne Netz wird es bis zu 3-mal wiederholt.",
+        style = MaterialTheme.typography.bodyMedium,
+    )
+
+    // ---- SMS
+    var smsOn by remember { mutableStateOf(prefs.smsEnabled) }
+    var smsContacts by remember { mutableStateOf(prefs.smsToContacts) }
+    var smsExtra by remember { mutableStateOf(prefs.smsExtraNumbers) }
+    var smsStatus by remember { mutableStateOf("") }
+    var smsPerm by remember { mutableStateOf(AlertSender.hasSmsPermission(context)) }
+    val smsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        smsPerm = granted
+        if (!granted) smsStatus = "Ohne SMS-Berechtigung können keine SMS verschickt werden."
+    }
+    ChannelCard("SMS", smsOn, onToggle = {
+        smsOn = it
+        prefs.smsEnabled = it
+        if (it && !smsPerm) smsLauncher.launch(Manifest.permission.SEND_SMS)
+    }) {
+        SwitchRow("An alle Notfallkontakte", smsContacts) { smsContacts = it; prefs.smsToContacts = it }
+        Input("Weitere Nummern (mit Komma getrennt)", smsExtra, keyboard = KeyboardType.Phone) {
+            smsExtra = it; prefs.smsExtraNumbers = it
+        }
+        val numbers = remember(smsContacts, smsExtra) { AlertSender.smsNumbers(context) }
+        Text(
+            if (numbers.isEmpty()) "Noch keine Nummer. Trag Notfallkontakte ein oder eine Nummer oben."
+            else "Geht an: " + numbers.joinToString(", "),
+            style = MaterialTheme.typography.bodySmall,
+        )
+        if (!smsPerm) TextButton(onClick = { smsLauncher.launch(Manifest.permission.SEND_SMS) }) { Text("SMS-Berechtigung erteilen") }
+        TestButton(smsStatus) {
+            smsStatus = "Sende …"
+            scope.launch { smsStatus = AlertSender.sendSms(context, AlertSender.buildText(context, null, test = true)).toString() }
+        }
+    }
+
+    // ---- Telegram
+    var tgOn by remember { mutableStateOf(prefs.telegramEnabled) }
+    var tgToken by remember { mutableStateOf(prefs.telegramToken) }
+    var tgChats by remember { mutableStateOf(prefs.telegramChatIds) }
+    var tgStatus by remember { mutableStateOf("") }
+    ChannelCard("Telegram", tgOn, onToggle = { tgOn = it; prefs.telegramEnabled = it }) {
+        Text(
+            "1. In Telegram mit @BotFather einen Bot anlegen (/newbot) und den Token hier eintragen.\n" +
+                "2. Jede Person, die den Alarm bekommen soll, schreibt dem Bot einmal eine Nachricht " +
+                "(oder du fügst den Bot einer Gruppe hinzu und schreibst dort).\n" +
+                "3. „Chat-IDs suchen“ tippen.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Input("Bot-Token", tgToken) { tgToken = it; prefs.telegramToken = it }
+        Input("Chat-IDs (mit Komma getrennt)", tgChats) { tgChats = it; prefs.telegramChatIds = it }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = {
+                tgStatus = "Suche …"
+                scope.launch {
+                    tgStatus = try {
+                        val chats = AlertSender.findTelegramChats(tgToken)
+                        if (chats.isEmpty()) "Keine Chats gefunden. Hat schon jemand dem Bot geschrieben?"
+                        else {
+                            val merged = (tgChats.split(',').map { it.trim() }.filter { it.isNotEmpty() } + chats.map { it.second }).distinct()
+                            tgChats = merged.joinToString(", ")
+                            prefs.telegramChatIds = tgChats
+                            "Gefunden: " + chats.joinToString(", ") { "${it.first} (${it.second})" }
+                        }
+                    } catch (e: Exception) {
+                        "Fehler: ${e.message}"
+                    }
+                }
+            }) { Text("Chat-IDs suchen") }
+        }
+        TestButton(tgStatus) {
+            tgStatus = "Sende …"
+            scope.launch { tgStatus = AlertSender.sendTelegram(tgToken, tgChats, AlertSender.buildText(context, null, test = true)).toString() }
+        }
+    }
+
+    // ---- E-Mail
+    var mailOn by remember { mutableStateOf(prefs.mailEnabled) }
+    var host by remember { mutableStateOf(prefs.mailHost) }
+    var port by remember { mutableStateOf(prefs.mailPort.toString()) }
+    var ssl by remember { mutableStateOf(prefs.mailSsl) }
+    var user by remember { mutableStateOf(prefs.mailUser) }
+    var pass by remember { mutableStateOf(prefs.mailPassword) }
+    var from by remember { mutableStateOf(prefs.mailFrom) }
+    var to by remember { mutableStateOf(prefs.mailTo) }
+    var mailStatus by remember { mutableStateOf("") }
+    ChannelCard("E-Mail", mailOn, onToggle = { mailOn = it; prefs.mailEnabled = it }) {
+        Text(
+            "Versand über dein eigenes Postfach (SMTP). Bei Gmail, GMX, web.de usw. ein App-Passwort verwenden. " +
+                "Beispiele: smtp.gmail.com, smtp.gmx.net, smtp.web.de, Port 587.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Input("SMTP-Server", host) { host = it; prefs.mailHost = it }
+        Input("Port", port, keyboard = KeyboardType.Number) {
+            port = it.filter { c -> c.isDigit() }.take(5)
+            port.toIntOrNull()?.let { p -> prefs.mailPort = p }
+        }
+        SwitchRow("SSL/TLS statt STARTTLS (meist Port 465)", ssl) { ssl = it; prefs.mailSsl = it }
+        Input("Benutzername / E-Mail-Adresse", user, keyboard = KeyboardType.Email) { user = it; prefs.mailUser = it }
+        PasswordInput("Passwort / App-Passwort", pass) { pass = it; prefs.mailPassword = it }
+        Input("Absender (leer = Benutzername)", from, keyboard = KeyboardType.Email) { from = it; prefs.mailFrom = it }
+        Input("Empfänger (mit Komma getrennt)", to, keyboard = KeyboardType.Email) { to = it; prefs.mailTo = it }
+        TestButton(mailStatus) {
+            mailStatus = "Sende …"
+            scope.launch {
+                mailStatus = AlertSender.sendMail(prefs, "TEST: Emergency Rescue Alarm", AlertSender.buildText(context, null, test = true)).toString()
+            }
+        }
+    }
+
+    Text(
+        "Zugangsdaten und Nummern bleiben nur auf diesem Gerät.",
+        style = MaterialTheme.typography.bodySmall,
+    )
+}
+
+@Composable
+private fun ChannelCard(title: String, enabled: Boolean, onToggle: (Boolean) -> Unit, content: @Composable () -> Unit) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                Switch(checked = enabled, onCheckedChange = onToggle)
+            }
+            if (enabled) content()
+        }
+    }
+}
+
+@Composable
+private fun TestButton(status: String, onClick: () -> Unit) {
+    OutlinedButton(onClick = onClick) { Text("Testnachricht senden") }
+    if (status.isNotBlank()) Text(status, style = MaterialTheme.typography.bodySmall)
+}
+
+@Composable
+private fun PasswordInput(label: String, value: String, onChange: (String) -> Unit) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        label = { Text(label) },
+        singleLine = true,
+        visualTransformation = PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
         modifier = Modifier.fillMaxWidth(),
     )
 }
@@ -505,6 +675,10 @@ private fun UpdateDialog(release: Updater.Release, onDismiss: () -> Unit) {
 }
 
 // ---------------------------------------------------------------- Hilfsfunktionen
+
+private fun formatDuration(seconds: Int): String =
+    if (seconds < 60) "$seconds Sekunden"
+    else "%d:%02d Minuten".format(seconds / 60, seconds % 60)
 
 private fun missingPermissions(context: Context): List<String> {
     val nm = context.getSystemService(NotificationManager::class.java)

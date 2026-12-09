@@ -26,6 +26,11 @@ object AlarmController {
 
     private const val NOTIFICATION_ID = 2
 
+    private val _sendStatus = MutableStateFlow("")
+    /** Stand des Alarmversands (SMS/Telegram/E-Mail) für die Anzeige. */
+    val sendStatus: StateFlow<String> = _sendStatus.asStateFlow()
+    private var sendJob: Job? = null
+
     private val _state = MutableStateFlow<State>(State.Idle)
     val state: StateFlow<State> = _state.asStateFlow()
 
@@ -34,7 +39,7 @@ object AlarmController {
     private var sound: AlarmSound? = null
 
     /** Alarm auslösen (Countdown, danach Sirene). Ignoriert, wenn schon ein Alarm läuft. */
-    fun trigger(context: Context, gForce: Float? = null) {
+    fun trigger(context: Context, gForce: Float? = null, test: Boolean = false) {
         if (_state.value != State.Idle) return
         val app = context.applicationContext
         val total = Prefs(app).countdownSeconds.coerceAtLeast(0)
@@ -54,6 +59,7 @@ object AlarmController {
             _state.value = State.Alarming
             showNotification(app, gForce)
             s.startSiren()
+            sendAlerts(app, gForce, test)
             // Lautstärke und "Nicht stören" laufend erzwingen, falls jemand leiser dreht
             while (isActive) {
                 delay(2000)
@@ -62,8 +68,39 @@ object AlarmController {
         }
     }
 
+    /** Verschickt den Alarm; fehlgeschlagene Kanäle werden bis zu 3-mal wiederholt (z. B. kein Netz). */
+    private fun sendAlerts(context: Context, gForce: Float?, test: Boolean) {
+        val prefs = Prefs(context)
+        if (!prefs.smsEnabled && !prefs.telegramEnabled && !prefs.mailEnabled) return
+        _sendStatus.value = "Alarm wird verschickt …"
+        // Eigener Job: Versand läuft weiter, auch wenn jemand die Sirene stoppt.
+        sendJob = scope.launch {
+            val text = AlertSender.buildText(context, gForce, test)
+            val results = LinkedHashMap<String, AlertSender.Result>()
+            var pending = buildList {
+                if (prefs.smsEnabled) add("SMS")
+                if (prefs.telegramEnabled) add("Telegram")
+                if (prefs.mailEnabled) add("E-Mail")
+            }
+            for (attempt in 1..3) {
+                for (ch in pending) {
+                    results[ch] = when (ch) {
+                        "SMS" -> AlertSender.sendSms(context, text)
+                        "Telegram" -> AlertSender.sendTelegram(prefs.telegramToken, prefs.telegramChatIds, text)
+                        else -> AlertSender.sendMail(prefs, if (test) "TEST: Emergency Rescue Alarm" else "NOTFALL: Unfall erkannt", text)
+                    }
+                }
+                _sendStatus.value = results.values.joinToString("\n")
+                pending = pending.filter { results[it]?.ok != true }
+                if (pending.isEmpty() || attempt == 3) break
+                delay(30_000)
+            }
+        }
+    }
+
     /** Countdown abbrechen bzw. Sirene stoppen. */
     fun cancel(context: Context) {
+        if (_state.value is State.Countdown) _sendStatus.value = ""
         job?.cancel()
         job = null
         sound?.stop()
