@@ -377,14 +377,14 @@ private fun SendTab() {
     var smsExtra by remember { mutableStateOf(prefs.smsExtraNumbers) }
     var smsStatus by remember { mutableStateOf("") }
     var smsPerm by remember { mutableStateOf(AlertSender.hasSmsPermission(context)) }
-    val smsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        smsPerm = granted
-        if (!granted) smsStatus = "Ohne SMS-Berechtigung können keine SMS verschickt werden."
+    val smsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        smsPerm = AlertSender.hasSmsPermission(context)
+        if (!smsPerm) smsStatus = "Ohne die Berechtigungen für SMS und Telefon können keine SMS verschickt werden."
     }
     ChannelCard("SMS", smsOn, onToggle = {
         smsOn = it
         prefs.smsEnabled = it
-        if (it && !smsPerm) smsLauncher.launch(Manifest.permission.SEND_SMS)
+        if (it && !smsPerm) smsLauncher.launch(AlertSender.SMS_PERMISSIONS)
     }) {
         SwitchRow("An alle Notfallkontakte", smsContacts) { smsContacts = it; prefs.smsToContacts = it }
         Input("Weitere Nummern (mit Komma getrennt)", smsExtra, keyboard = KeyboardType.Phone) {
@@ -396,7 +396,7 @@ private fun SendTab() {
             else "Geht an: " + numbers.joinToString(", "),
             style = MaterialTheme.typography.bodySmall,
         )
-        if (!smsPerm) TextButton(onClick = { smsLauncher.launch(Manifest.permission.SEND_SMS) }) { Text("SMS-Berechtigung erteilen") }
+        if (!smsPerm) TextButton(onClick = { smsLauncher.launch(AlertSender.SMS_PERMISSIONS) }) { Text("SMS-Berechtigungen erteilen") }
         TestButton(smsStatus) {
             smsStatus = "Sende …"
             scope.launch { smsStatus = AlertSender.sendSms(context, AlertSender.buildText(context, null, test = true)).toString() }

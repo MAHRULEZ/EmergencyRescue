@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.telephony.SmsManager
+import android.telephony.SubscriptionManager
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -71,23 +72,46 @@ object AlertSender {
             .distinct()
     }
 
-    fun hasSmsPermission(context: Context) =
-        ContextCompat.checkSelfPermission(context, Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED
+    /** Samsung prüft beim Senden auch die SIM-Daten (getGroupIdLevel1), dafür braucht es READ_PHONE_STATE. */
+    val SMS_PERMISSIONS = arrayOf(Manifest.permission.SEND_SMS, Manifest.permission.READ_PHONE_STATE)
 
-    suspend fun sendSms(context: Context, text: String): Result = withContext(Dispatchers.IO) {
-        val numbers = smsNumbers(context)
-        if (numbers.isEmpty()) return@withContext Result("SMS", false, "keine Nummer hinterlegt")
-        if (!hasSmsPermission(context)) return@withContext Result("SMS", false, "Berechtigung fehlt")
-        val sms: SmsManager = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+    fun hasSmsPermission(context: Context) = SMS_PERMISSIONS.all {
+        ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
+    }
+
+    /** SmsManager für die Standard-SIM für SMS (wichtig bei Dual-SIM). */
+    private fun smsManager(context: Context): SmsManager {
+        val subId = SubscriptionManager.getDefaultSmsSubscriptionId()
+        val base: SmsManager = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             context.getSystemService(SmsManager::class.java)
         } else {
             @Suppress("DEPRECATION")
             SmsManager.getDefault()
         }
+        if (subId == SubscriptionManager.INVALID_SUBSCRIPTION_ID) return base
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            base.createForSubscriptionId(subId)
+        } else {
+            @Suppress("DEPRECATION")
+            SmsManager.getSmsManagerForSubscriptionId(subId)
+        }
+    }
+
+    suspend fun sendSms(context: Context, text: String): Result = withContext(Dispatchers.IO) {
+        val numbers = smsNumbers(context)
+        if (numbers.isEmpty()) return@withContext Result("SMS", false, "keine Nummer hinterlegt")
+        if (!hasSmsPermission(context)) return@withContext Result("SMS", false, "Berechtigung fehlt")
+        val sms = try {
+            smsManager(context)
+        } catch (e: Exception) {
+            return@withContext Result("SMS", false, "keine SIM für SMS: ${e.message}")
+        }
         val errors = mutableListOf<String>()
         numbers.forEach { n ->
             try {
                 sms.sendMultipartTextMessage(n, null, sms.divideMessage(text), null, null)
+            } catch (e: SecurityException) {
+                errors += "$n: Berechtigung fehlt (${e.message})"
             } catch (e: Exception) {
                 errors += "$n: ${e.message}"
             }
