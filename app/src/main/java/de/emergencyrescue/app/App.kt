@@ -13,11 +13,15 @@ class App : Application() {
 
     private fun createChannels() {
         val nm = getSystemService(NotificationManager::class.java)
+        // Alter Kanal war "lautlos" und wird von vielen Handys auf dem Sperrbildschirm ausgeblendet.
+        nm.deleteNotificationChannel("monitoring")
         val monitoring = NotificationChannel(
-            CHANNEL_MONITORING, "Unfallüberwachung", NotificationManager.IMPORTANCE_LOW
+            CHANNEL_MONITORING, "Notfalldaten auf dem Sperrbildschirm", NotificationManager.IMPORTANCE_DEFAULT
         ).apply {
-            description = "Dauerhafte Benachrichtigung, solange die Überwachung läuft (zeigt Notfalldaten)"
+            description = "Dauerhafte Benachrichtigung, solange die Überwachung läuft. Zeigt die Notfalldaten auf dem Sperrbildschirm."
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            setSound(null, null)
+            enableVibration(false)
             setShowBadge(false)
         }
         val alarm = NotificationChannel(
@@ -36,7 +40,7 @@ class App : Application() {
     }
 
     companion object {
-        const val CHANNEL_MONITORING = "monitoring"
+        const val CHANNEL_MONITORING = "monitoring_lockscreen"
         const val CHANNEL_ALARM = "alarm"
         const val CHANNEL_UPDATES = "updates"
     }

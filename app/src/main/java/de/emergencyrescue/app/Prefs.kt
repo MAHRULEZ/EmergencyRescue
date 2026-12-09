@@ -34,6 +34,11 @@ class Prefs(context: Context) {
         set(v) = sp.edit { putBoolean("auto_update", v) }
 
     // ---- Alarmversand
+    /** Optionaler Absendername für SMS, Telegram und E-Mail. */
+    var senderName: String
+        get() = sp.getString("sender_name", "") ?: ""
+        set(v) = sp.edit { putString("sender_name", v) }
+
     var smsEnabled: Boolean
         get() = sp.getBoolean("sms_enabled", false)
         set(v) = sp.edit { putBoolean("sms_enabled", v) }

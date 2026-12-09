@@ -31,6 +31,8 @@ import de.emergencyrescue.app.EmergencyData
 fun EmergencyInfoView(data: EmergencyData, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     fun dial(number: String) {
+        // Helfer telefoniert: Anzeige 3 Minuten lang nicht wieder nach vorne holen
+        de.emergencyrescue.app.AlarmController.suppressReopenUntil = android.os.SystemClock.elapsedRealtime() + 180_000
         context.startActivity(
             Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + number.filter { it.isDigit() || it == '+' }))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

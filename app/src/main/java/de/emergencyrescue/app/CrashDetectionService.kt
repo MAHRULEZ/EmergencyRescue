@@ -111,6 +111,9 @@ class CrashDetectionService : Service(), SensorEventListener {
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setOngoing(true)
             .setSilent(true)
+            .setOnlyAlertOnce(true)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setVisibility(
                 if (prefs.showOnLockscreen) NotificationCompat.VISIBILITY_PUBLIC
                 else NotificationCompat.VISIBILITY_PRIVATE

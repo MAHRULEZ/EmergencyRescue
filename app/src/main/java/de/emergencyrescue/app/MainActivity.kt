@@ -364,6 +364,13 @@ private fun SendTab() {
         style = MaterialTheme.typography.bodyMedium,
     )
 
+    var senderName by remember { mutableStateOf(prefs.senderName) }
+    Input("Absendername (optional)", senderName) { senderName = it; prefs.senderName = it }
+    Text(
+        "Steht in SMS und Telegram-Nachrichten oben und unten und wird bei E-Mails als Absendername angezeigt.",
+        style = MaterialTheme.typography.bodySmall,
+    )
+
     // ---- SMS
     var smsOn by remember { mutableStateOf(prefs.smsEnabled) }
     var smsContacts by remember { mutableStateOf(prefs.smsToContacts) }
@@ -460,7 +467,7 @@ private fun SendTab() {
         SwitchRow("SSL/TLS statt STARTTLS (meist Port 465)", ssl) { ssl = it; prefs.mailSsl = it }
         Input("Benutzername / E-Mail-Adresse", user, keyboard = KeyboardType.Email) { user = it; prefs.mailUser = it }
         PasswordInput("Passwort / App-Passwort", pass) { pass = it; prefs.mailPassword = it }
-        Input("Absender (leer = Benutzername)", from, keyboard = KeyboardType.Email) { from = it; prefs.mailFrom = it }
+        Input("Absender-Adresse (leer = Benutzername)", from, keyboard = KeyboardType.Email) { from = it; prefs.mailFrom = it }
         Input("Empfänger (mit Komma getrennt)", to, keyboard = KeyboardType.Email) { to = it; prefs.mailTo = it }
         TestButton(mailStatus) {
             mailStatus = "Sende …"
@@ -541,6 +548,15 @@ private fun SettingsTab() {
             }
         }
         PermissionRow(
+            "Über Sperrbildschirm einblenden",
+            "Notfallanzeige erscheint bei Alarm sofort, ohne Entsperren (\"Über anderen Apps einblenden\")",
+            Settings.canDrawOverlays(context),
+        ) {
+            context.startActivity(
+                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
+            )
+        }
+        PermissionRow(
             "\"Nicht stören\" umgehen",
             "Alarm in voller Lautstärke, auch im Nicht-stören-Modus",
             nm.isNotificationPolicyAccessGranted,
@@ -563,6 +579,17 @@ private fun SettingsTab() {
             Updater.canInstall(context),
         ) { Updater.openInstallPermissionSettings(context) }
     }
+
+    Text(
+        "Xiaomi, Huawei, Oppo u. ä.: zusätzlich in den App-Infos unter „Weitere Berechtigungen“ " +
+            "„Auf Sperrbildschirm anzeigen“ und „Pop-up-Fenster im Hintergrund“ erlauben.",
+        style = MaterialTheme.typography.bodySmall,
+    )
+    TextButton(onClick = {
+        context.startActivity(
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
+        )
+    }) { Text("App-Infos öffnen") }
 
     Section("Sperrbildschirm")
     var lock by remember { mutableStateOf(prefs.showOnLockscreen) }
@@ -685,6 +712,7 @@ private fun missingPermissions(context: Context): List<String> {
     return buildList {
         if (!nm.areNotificationsEnabled()) add("Benachrichtigungen")
         if (Build.VERSION.SDK_INT >= 34 && !nm.canUseFullScreenIntent()) add("Vollbild-Alarm")
+        if (!Settings.canDrawOverlays(context)) add("Über Sperrbildschirm einblenden")
         if (!nm.isNotificationPolicyAccessGranted) add("\"Nicht stören\" umgehen")
         if (!context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName))
             add("Akku-Optimierung aus")

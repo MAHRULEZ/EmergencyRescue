@@ -31,17 +31,20 @@ object AlertSender {
     }
 
     fun buildText(context: Context, gForce: Float?, test: Boolean = false): String {
-        val data = Prefs(context).emergencyData
+        val prefs = Prefs(context)
+        val data = prefs.emergencyData
+        val sender = prefs.senderName.trim()
         val who = data.name.ifBlank { "dem Besitzer dieses Handys" }
         val time = SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.GERMANY).format(Date())
         return buildString {
+            if (sender.isNotEmpty()) append("Absender: $sender\n")
             if (test) append("TEST – kein echter Notfall.\n")
             append("NOTFALL: Bei $who wurde um $time ein starker Aufprall erkannt")
             if (gForce != null) append(" (%.1f g)".format(gForce))
             append(", und der Alarm wurde nicht abgebrochen. Bitte sofort melden bzw. Hilfe holen (Notruf 112).")
             val summary = data.summary()
             if (summary.isNotBlank()) append("\n\nNotfalldaten:\n").append(summary)
-            append("\n\n– Emergency Rescue")
+            append("\n\n– ").append(if (sender.isNotEmpty()) "$sender über Emergency Rescue" else "Emergency Rescue")
         }
     }
 
@@ -159,7 +162,9 @@ object AlertSender {
                 override fun getPasswordAuthentication() = PasswordAuthentication(user, pass)
             })
             val msg = MimeMessage(session).apply {
-                setFrom(InternetAddress(prefs.mailFrom.trim().ifBlank { user }))
+                val fromAddr = prefs.mailFrom.trim().ifBlank { user }
+                val name = prefs.senderName.trim()
+                setFrom(if (name.isNotEmpty()) InternetAddress(fromAddr, name, "UTF-8") else InternetAddress(fromAddr))
                 setRecipients(Message.RecipientType.TO, to.map { InternetAddress(it) }.toTypedArray())
                 setSubject(subject, "UTF-8")
                 setText(text, "UTF-8")

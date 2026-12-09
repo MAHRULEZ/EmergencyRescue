@@ -1,9 +1,12 @@
 package de.emergencyrescue.app
 
+import android.app.KeyguardManager
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.PowerManager
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -46,6 +49,7 @@ object AlarmController {
         val s = AlarmSound(app).also { sound = it }
 
         _state.value = State.Countdown(total, total)
+        wakeScreen(app)
         showNotification(app, gForce)
         openScreen(app)
 
@@ -54,6 +58,7 @@ object AlarmController {
             for (i in total downTo 1) {
                 _state.value = State.Countdown(i, total)
                 s.beep()
+                if (i % 3 == 0) ensureScreenVisible(app)
                 delay(1000)
             }
             _state.value = State.Alarming
@@ -61,9 +66,11 @@ object AlarmController {
             s.startSiren()
             sendAlerts(app, gForce, test)
             // Lautstärke und "Nicht stören" laufend erzwingen, falls jemand leiser dreht
+            var tick = 0
             while (isActive) {
                 delay(2000)
                 s.enforceLoud()
+                if (++tick % 3 == 0) ensureScreenVisible(app)
             }
         }
     }
@@ -106,14 +113,53 @@ object AlarmController {
         sound?.stop()
         sound = null
         _state.value = State.Idle
+        // Bildschirm noch eine Weile anlassen, damit Helfer die Daten lesen können
+        screenLock?.let { if (it.isHeld) it.release() }
+        screenLock = null
         context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
     }
 
+    private var screenLock: PowerManager.WakeLock? = null
+
+    /** Wenn Helfer z. B. den Notruf wählen, die Anzeige eine Weile nicht wieder nach vorne holen. */
+    @Volatile
+    var suppressReopenUntil = 0L
+
+    /** Bildschirm einschalten (auch bei ausgeschaltetem Display in der Tasche). */
+    @Suppress("DEPRECATION")
+    private fun wakeScreen(context: Context) {
+        if (screenLock?.isHeld == true) return
+        try {
+            screenLock = context.getSystemService(PowerManager::class.java).newWakeLock(
+                PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP or PowerManager.ON_AFTER_RELEASE,
+                "EmergencyRescue:alarm",
+            ).apply { acquire(15 * 60 * 1000L) }
+        } catch (_: Exception) {
+        }
+    }
+
+    /**
+     * Holt die Notfallanzeige wieder nach vorne, wenn das Handy gesperrt bzw. der Bildschirm aus ist
+     * und die Anzeige gerade nicht sichtbar ist (z. B. weil der Sperrbildschirm sie überdeckt).
+     */
+    private fun ensureScreenVisible(context: Context) {
+        if (EmergencyActivity.isVisible) return
+        if (SystemClock.elapsedRealtime() < suppressReopenUntil) return
+        val km = context.getSystemService(KeyguardManager::class.java)
+        val pm = context.getSystemService(PowerManager::class.java)
+        if (km.isKeyguardLocked || !pm.isInteractive) {
+            wakeScreen(context)
+            openScreen(context)
+        }
+    }
+
     private fun openScreen(context: Context) {
-        // Funktioniert direkt, wenn die App im Vordergrund ist; sonst übernimmt der Full-Screen-Intent.
+        // Klappt aus dem Hintergrund nur mit der Berechtigung "Über anderen Apps einblenden";
+        // sonst übernimmt der Full-Screen-Intent der Benachrichtigung.
         try {
             context.startActivity(
-                Intent(context, EmergencyActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                Intent(context, EmergencyActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
             )
         } catch (_: Exception) {
         }
