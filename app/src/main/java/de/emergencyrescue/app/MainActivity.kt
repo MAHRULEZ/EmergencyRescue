@@ -558,7 +558,7 @@ private fun SettingsTab() {
         }
         PermissionRow(
             "\"Nicht stören\" umgehen",
-            "Alarm in voller Lautstärke, auch im Nicht-stören-Modus",
+            "Damit die App \"Nicht stören\" bei einem Alarm abschalten kann",
             nm.isNotificationPolicyAccessGranted,
         ) {
             context.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
@@ -590,6 +590,15 @@ private fun SettingsTab() {
             Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
         )
     }) { Text("App-Infos öffnen") }
+
+    Section("\"Nicht stören\"")
+    var dnd by remember { mutableStateOf(prefs.disableDnd) }
+    SwitchRow("Bei Alarm \"Nicht stören\" abschalten, falls es an ist", dnd) { dnd = it; prefs.disableDnd = it }
+    Text(
+        "Die App schaltet \"Nicht stören\" nie ein und stellt es nach dem Alarm auch nicht wieder her. " +
+            "Die Sirene läuft über den Alarm-Kanal und ist meist auch bei aktivem \"Nicht stören\" zu hören.",
+        style = MaterialTheme.typography.bodySmall,
+    )
 
     Section("Sperrbildschirm")
     var lock by remember { mutableStateOf(prefs.showOnLockscreen) }
@@ -713,7 +722,7 @@ private fun missingPermissions(context: Context): List<String> {
         if (!nm.areNotificationsEnabled()) add("Benachrichtigungen")
         if (Build.VERSION.SDK_INT >= 34 && !nm.canUseFullScreenIntent()) add("Vollbild-Alarm")
         if (!Settings.canDrawOverlays(context)) add("Über Sperrbildschirm einblenden")
-        if (!nm.isNotificationPolicyAccessGranted) add("\"Nicht stören\" umgehen")
+        if (Prefs(context).disableDnd && !nm.isNotificationPolicyAccessGranted) add("\"Nicht stören\" umgehen")
         if (!context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName))
             add("Akku-Optimierung aus")
     }

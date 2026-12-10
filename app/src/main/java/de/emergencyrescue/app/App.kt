@@ -9,6 +9,20 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         createChannels()
+        removeOwnDndRules()
+    }
+
+    /**
+     * Ältere Versionen haben "Nicht stören" nach dem Alarm wieder eingeschaltet. Android hat dafür
+     * eine eigene Regel "Bitte nicht stören (Emergency Rescue)" angelegt, die aktiv blieb. Weg damit.
+     */
+    private fun removeOwnDndRules() {
+        try {
+            val nm = getSystemService(NotificationManager::class.java)
+            if (!nm.isNotificationPolicyAccessGranted) return
+            nm.automaticZenRules.keys.toList().forEach { id -> nm.removeAutomaticZenRule(id) }
+        } catch (_: Exception) {
+        }
     }
 
     private fun createChannels() {

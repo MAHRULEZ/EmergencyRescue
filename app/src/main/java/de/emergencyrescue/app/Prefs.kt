@@ -23,6 +23,11 @@ class Prefs(context: Context) {
         get() = sp.getInt("countdown", 20)
         set(v) = sp.edit { putInt("countdown", v) }
 
+    /** Bei Alarm "Nicht stören" abschalten, falls es gerade an ist. Wird nie eingeschaltet. */
+    var disableDnd: Boolean
+        get() = sp.getBoolean("disable_dnd", true)
+        set(v) = sp.edit { putBoolean("disable_dnd", v) }
+
     /** Notfalldaten in der Sperrbildschirm-Benachrichtigung zeigen. */
     var showOnLockscreen: Boolean
         get() = sp.getBoolean("lockscreen", true)

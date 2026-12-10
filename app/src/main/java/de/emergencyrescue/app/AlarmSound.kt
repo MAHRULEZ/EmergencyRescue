@@ -16,10 +16,12 @@ import kotlin.math.sin
 
 /**
  * Spielt Countdown-Pieptöne und die Sirene auf dem Alarm-Audiokanal.
- * Setzt die Alarm-Lautstärke auf Maximum und schaltet "Nicht stören" vorübergehend ab
- * (wenn die App Zugriff auf "Nicht stören" hat). Beim Stoppen wird alles zurückgesetzt.
+ * Setzt die Alarm-Lautstärke auf Maximum. Ist "Nicht stören" an und in den Einstellungen erlaubt,
+ * wird es abgeschaltet. Die App schaltet "Nicht stören" nie ein (auch nicht danach wieder),
+ * denn Android legt dafür sonst eine eigene, dauerhaft aktive Regel der App an.
  */
 class AlarmSound(context: Context) {
+    private val prefs = Prefs(context)
     private val am = context.getSystemService(AudioManager::class.java)
     private val nm = context.getSystemService(NotificationManager::class.java)
     private val vibrator: Vibrator =
@@ -36,19 +38,16 @@ class AlarmSound(context: Context) {
         .build()
 
     private var savedVolume = -1
-    private var savedFilter = -1
     private var track: AudioTrack? = null
     private var tone: ToneGenerator? = null
 
     /** "Nicht stören" aus, Alarm-Lautstärke auf Maximum. Kann wiederholt aufgerufen werden. */
     fun enforceLoud() {
         try {
-            if (nm.isNotificationPolicyAccessGranted) {
-                val current = nm.currentInterruptionFilter
-                if (current != NotificationManager.INTERRUPTION_FILTER_ALL) {
-                    if (savedFilter == -1) savedFilter = current
-                    nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
-                }
+            if (prefs.disableDnd && nm.isNotificationPolicyAccessGranted &&
+                nm.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL
+            ) {
+                nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
             }
         } catch (_: SecurityException) {
         }
@@ -133,13 +132,6 @@ class AlarmSound(context: Context) {
             if (savedVolume >= 0) am.setStreamVolume(AudioManager.STREAM_ALARM, savedVolume, 0)
         } catch (_: SecurityException) {
         }
-        try {
-            if (savedFilter != -1 && nm.isNotificationPolicyAccessGranted) {
-                nm.setInterruptionFilter(savedFilter)
-            }
-        } catch (_: SecurityException) {
-        }
         savedVolume = -1
-        savedFilter = -1
     }
 }
